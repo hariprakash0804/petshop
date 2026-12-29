@@ -77,7 +77,7 @@ jobs:
       - name: Run staging health and readiness smoke tests
         run: |
           for i in $(seq 1 18); do
-            if curl -fsS "https://api-staging.petshop.in/ready" | grep -q '"database":"connected"'; then
+            if curl -fsS "https://petshop-79b7.onrender.com/ready" | grep -q '"database":"connected"'; then
               echo "Staging API ready"
               break
             fi
@@ -87,6 +87,6 @@ jobs:
             fi
             sleep 10
           done
-          curl -fsS -X POST "https://api-staging.petshop.in/graphql" \
+          curl -fsS -X POST "https://petshop-79b7.onrender.com/graphql" \
             -H "Content-Type: application/json" \
             -d '{"query":"{ products(page:1,pageSize:1){ total } }"}' | grep -q '"products"'
