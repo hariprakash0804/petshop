@@ -1,5 +1,5 @@
-import { PrismaClient, RoleName } from '@prisma/client';
-import { PermissionKey } from '@petshop/shared';
+import { PrismaClient } from '@prisma/client';
+import { seedRbac, verifyRequiredRoles } from './rbac-seed';
 
 if (process.env.NODE_ENV === 'production') {
   console.error('FATAL: Development seed script cannot be executed in NODE_ENV=production.');
@@ -7,40 +7,6 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const prisma = new PrismaClient();
-
-const PERMISSIONS: Array<{ key: PermissionKey; description: string }> = [
-  { key: PermissionKey.USER_MANAGE, description: 'Manage customer accounts and status' },
-  { key: PermissionKey.PRODUCT_MANAGE, description: 'Create, update, and archive products' },
-  { key: PermissionKey.CATEGORY_MANAGE, description: 'Create, update, and toggle categories' },
-  { key: PermissionKey.BRAND_MANAGE, description: 'Create, update, and toggle brands' },
-  { key: PermissionKey.ORDER_MANAGE, description: 'View and update customer orders and returns' },
-  { key: PermissionKey.INVENTORY_MANAGE, description: 'Adjust stock and view inventory logs' },
-  { key: PermissionKey.COUPON_MANAGE, description: 'Create and manage promotional coupons' },
-  { key: PermissionKey.REVIEW_MANAGE, description: 'Moderate product reviews' },
-  { key: PermissionKey.ANALYTICS_READ, description: 'View sales and inventory analytics' },
-  { key: PermissionKey.ROLE_MANAGE, description: 'Assign roles and manage admin accounts' },
-  { key: PermissionKey.AUDIT_LOG_READ, description: 'View system security and audit logs' },
-  { key: PermissionKey.SELLER_MANAGE, description: 'Verify, reject, and suspend marketplace sellers' },
-  { key: PermissionKey.PET_LISTING_MODERATE, description: 'Approve, reject, and suspend live pet listings' },
-  { key: PermissionKey.WELFARE_REPORT_REVIEW, description: 'Investigate and resolve animal welfare reports' },
-  { key: PermissionKey.PAYOUT_MANAGE, description: 'Manage seller commissions and payout releases' },
-];
-
-const ADMIN_PERMISSIONS: PermissionKey[] = [
-  PermissionKey.USER_MANAGE,
-  PermissionKey.PRODUCT_MANAGE,
-  PermissionKey.CATEGORY_MANAGE,
-  PermissionKey.BRAND_MANAGE,
-  PermissionKey.ORDER_MANAGE,
-  PermissionKey.INVENTORY_MANAGE,
-  PermissionKey.COUPON_MANAGE,
-  PermissionKey.REVIEW_MANAGE,
-  PermissionKey.ANALYTICS_READ,
-  PermissionKey.SELLER_MANAGE,
-  PermissionKey.PET_LISTING_MODERATE,
-  PermissionKey.WELFARE_REPORT_REVIEW,
-  PermissionKey.PAYOUT_MANAGE,
-];
 
 const CATEGORIES = [
   { name: 'Dog Food', slug: 'dog-food', description: 'Nutritious dry, wet, and raw food for dogs', sortOrder: 1 },
@@ -90,51 +56,9 @@ const PRODUCTS = [
 ];
 
 async function main(): Promise<void> {
-  // 1. Seed Roles
-  const roles = new Map<RoleName, string>();
-  for (const name of [RoleName.CUSTOMER, RoleName.SELLER, RoleName.ADMIN, RoleName.SUPER_ADMIN]) {
-    const role = await prisma.role.upsert({
-      where: { name },
-      update: {},
-      create: {
-        name,
-        description: `${name} role`,
-      },
-    });
-    roles.set(name, role.id);
-  }
-
-  // 2. Seed Permissions & RolePermissions
-  const permissions = new Map<string, string>();
-  for (const perm of PERMISSIONS) {
-    const record = await prisma.permission.upsert({
-      where: { key: perm.key },
-      update: { description: perm.description },
-      create: perm,
-    });
-    permissions.set(perm.key, record.id);
-  }
-
-  const adminRoleId = roles.get(RoleName.ADMIN)!;
-  const superAdminRoleId = roles.get(RoleName.SUPER_ADMIN)!;
-
-  for (const key of ADMIN_PERMISSIONS) {
-    const permissionId = permissions.get(key)!;
-    await prisma.rolePermission.upsert({
-      where: { roleId_permissionId: { roleId: adminRoleId, permissionId } },
-      update: {},
-      create: { roleId: adminRoleId, permissionId },
-    });
-  }
-
-  for (const perm of PERMISSIONS) {
-    const permissionId = permissions.get(perm.key)!;
-    await prisma.rolePermission.upsert({
-      where: { roleId_permissionId: { roleId: superAdminRoleId, permissionId } },
-      update: {},
-      create: { roleId: superAdminRoleId, permissionId },
-    });
-  }
+  // 1. Seed & verify RBAC roles, permissions, and mappings
+  await seedRbac(prisma);
+  await verifyRequiredRoles(prisma);
 
   // 3. Seed Categories
   const categoryMap = new Map<string, string>();
