@@ -21,6 +21,7 @@
     "db:seed": "npm run db:seed --workspace=@petshop/api"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@typescript-eslint/eslint-plugin": "^8.18.0",
     "@typescript-eslint/parser": "^8.18.0",
     "concurrently": "^9.1.0",

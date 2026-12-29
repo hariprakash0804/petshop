@@ -1,0 +1,92 @@
+name: Deploy Staging
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    name: Migrate & Deploy to Staging
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: staging
+      url: https://staging.petshop.in
+    steps:
+      - name: Checkout validated main commit
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Verify required staging secrets are configured
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          RENDER_STAGING_DEPLOY_HOOK: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          for var in DIRECT_URL RENDER_STAGING_DEPLOY_HOOK VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required staging secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Prisma migrations on Neon staging (direct connection)
+        env:
+          DATABASE_URL: ${{ secrets.DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+          npx prisma migrate status --schema=apps/api/prisma/schema.prisma
+
+      - name: Trigger Render staging backend deployment
+        env:
+          HOOK_URL: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$HOOK_URL" > /dev/null
+
+      - name: Deploy Vercel staging frontend
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npx vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+          npx vercel build --token="$VERCEL_TOKEN"
+          npx vercel deploy --prebuilt --token="$VERCEL_TOKEN"
+
+      - name: Run staging health and readiness smoke tests
+        run: |
+          for i in $(seq 1 18); do
+            if curl -fsS "https://api-staging.petshop.in/ready" | grep -q '"database":"connected"'; then
+              echo "Staging API ready"
+              break
+            fi
+            if [ "$i" -eq 18 ]; then
+              echo "Staging API failed readiness check"
+              exit 1
+            fi
+            sleep 10
+          done
+          curl -fsS -X POST "https://api-staging.petshop.in/graphql" \
+            -H "Content-Type: application/json" \
+            -d '{"query":"{ products(page:1,pageSize:1){ total } }"}' | grep -q '"products"'

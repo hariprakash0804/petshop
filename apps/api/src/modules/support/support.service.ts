@@ -3,6 +3,7 @@ import { PermissionKey, createSupportTicketSchema } from '@petshop/shared';
 import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
 import { AuthUser, requirePermission } from '../../common/rbac';
+import { sanitizePlainText } from '../../utils/sanitize';
 
 function generateTicketNumber(): string {
   return `TKT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -18,6 +19,11 @@ export class SupportService {
     }
 
     const data = parsed.data;
+    const cleanSubject = sanitizePlainText(data.subject);
+    const cleanDescription = sanitizePlainText(data.description);
+    if (!cleanSubject || !cleanDescription) {
+      throw new AppError('Subject and description cannot be empty', 'BAD_USER_INPUT');
+    }
 
     return prisma.$transaction(async (tx) => {
       const ticket = await tx.supportTicket.create({
@@ -27,13 +33,13 @@ export class SupportService {
           category: data.category,
           priority: data.category === 'PET_WELFARE' ? 'HIGH' : 'MEDIUM',
           status: 'OPEN',
-          subject: data.subject,
-          description: data.description,
+          subject: cleanSubject,
+          description: cleanDescription,
           attachmentUrls: (data.attachmentUrls ?? []) as Prisma.InputJsonValue,
           messages: {
             create: {
               senderId: userId,
-              body: data.description,
+              body: cleanDescription,
               isInternalNote: false,
             },
           },
@@ -100,7 +106,8 @@ export class SupportService {
     body: string,
     isInternalNote = false,
   ) {
-    if (!body || body.trim().length === 0) {
+    const cleanBody = sanitizePlainText(body);
+    if (!cleanBody) {
       throw new AppError('Reply message cannot be empty', 'BAD_USER_INPUT');
     }
 
@@ -126,7 +133,7 @@ export class SupportService {
         data: {
           ticketId,
           senderId: actor.id,
-          body: body.trim(),
+          body: cleanBody,
           isInternalNote,
         },
       });

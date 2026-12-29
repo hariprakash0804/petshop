@@ -2,6 +2,7 @@ import { PermissionKey, createBannerSchema } from '@petshop/shared';
 import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
 import { AuthUser, requirePermission } from '../../common/rbac';
+import { sanitizePlainText, sanitizeSafeUrl } from '../../utils/sanitize';
 
 export class BannerService {
   async listActiveBanners(placement?: string) {
@@ -36,14 +37,18 @@ export class BannerService {
     }
 
     const d = parsed.data;
+    const safeImageUrl = sanitizeSafeUrl(d.imageUrl);
+    if (!safeImageUrl) {
+      throw new AppError('Invalid banner image URL', 'BAD_USER_INPUT');
+    }
     return prisma.promotionalBanner.create({
       data: {
-        title: d.title,
-        subtitle: d.subtitle ?? null,
-        imageUrl: d.imageUrl,
-        mobileImageUrl: d.mobileImageUrl ?? null,
-        ctaText: d.ctaText ?? null,
-        linkUrl: d.linkUrl ?? null,
+        title: sanitizePlainText(d.title),
+        subtitle: d.subtitle ? sanitizePlainText(d.subtitle) : null,
+        imageUrl: safeImageUrl,
+        mobileImageUrl: sanitizeSafeUrl(d.mobileImageUrl),
+        ctaText: d.ctaText ? sanitizePlainText(d.ctaText) : null,
+        linkUrl: sanitizeSafeUrl(d.linkUrl),
         placement: d.placement,
         sortOrder: d.sortOrder,
         isActive: d.isActive,
@@ -64,12 +69,12 @@ export class BannerService {
     return prisma.promotionalBanner.update({
       where: { id },
       data: {
-        ...(d.title !== undefined ? { title: d.title } : {}),
-        ...(d.subtitle !== undefined ? { subtitle: d.subtitle } : {}),
-        ...(d.imageUrl !== undefined ? { imageUrl: d.imageUrl } : {}),
-        ...(d.mobileImageUrl !== undefined ? { mobileImageUrl: d.mobileImageUrl } : {}),
-        ...(d.ctaText !== undefined ? { ctaText: d.ctaText } : {}),
-        ...(d.linkUrl !== undefined ? { linkUrl: d.linkUrl } : {}),
+        ...(d.title !== undefined ? { title: sanitizePlainText(d.title) } : {}),
+        ...(d.subtitle !== undefined ? { subtitle: d.subtitle ? sanitizePlainText(d.subtitle) : null } : {}),
+        ...(d.imageUrl !== undefined ? { imageUrl: sanitizeSafeUrl(d.imageUrl) ?? undefined } : {}),
+        ...(d.mobileImageUrl !== undefined ? { mobileImageUrl: sanitizeSafeUrl(d.mobileImageUrl) } : {}),
+        ...(d.ctaText !== undefined ? { ctaText: d.ctaText ? sanitizePlainText(d.ctaText) : null } : {}),
+        ...(d.linkUrl !== undefined ? { linkUrl: sanitizeSafeUrl(d.linkUrl) } : {}),
         ...(d.placement !== undefined ? { placement: d.placement } : {}),
         ...(d.sortOrder !== undefined ? { sortOrder: d.sortOrder } : {}),
         ...(d.isActive !== undefined ? { isActive: d.isActive } : {}),

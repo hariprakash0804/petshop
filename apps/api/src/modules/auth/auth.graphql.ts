@@ -13,7 +13,8 @@ function setRefreshCookie(ctx: GraphQLContext, token: string): void {
   ctx.res.cookie(REFRESH_COOKIE_NAME, token, {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
-    sameSite: env.NODE_ENV === 'production' ? 'strict' : 'lax',
+    sameSite: env.EFFECTIVE_SAME_SITE,
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     path: '/',
     maxAge: env.JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
   });
@@ -23,7 +24,8 @@ function clearRefreshCookie(ctx: GraphQLContext): void {
   ctx.res.clearCookie(REFRESH_COOKIE_NAME, {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
-    sameSite: env.NODE_ENV === 'production' ? 'strict' : 'lax',
+    sameSite: env.EFFECTIVE_SAME_SITE,
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     path: '/',
   });
 }

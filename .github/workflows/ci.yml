@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate-and-build:
+    name: Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build all workspaces (shared -> api -> web)
+        run: npm run build
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-artifacts
+          path: |
+            packages/shared/dist
+            apps/api/dist
+            apps/web/dist
+          retention-days: 3
+
+  api-tests:
+    name: API Unit & Integration Tests
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: petshop_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d petshop_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:ci_test_password@localhost:5432/petshop_ci?schema=public
+      DIRECT_URL: postgresql://postgres:ci_test_password@localhost:5432/petshop_ci?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-minimum-32-chars-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimum-32-chars-long
+      COOKIE_SECURE: 'false'
+      LOG_LEVEL: silent
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate --schema=apps/api/prisma/schema.prisma
+
+      - name: Apply Prisma migrations to isolated CI database
+        run: npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+
+      - name: Run API Jest test suite
+        run: npm run test --workspace=@petshop/api -- --runInBand
+
+  web-tests:
+    name: Frontend Unit Tests
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest frontend tests
+        run: npm run test --workspace=@petshop/web
+
+  e2e-playwright:
+    name: Playwright E2E & Accessibility
+    needs: [api-tests, web-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_e2e_password
+          POSTGRES_DB: petshop_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d petshop_e2e"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      CLIENT_URL: http://localhost:5173
+      DATABASE_URL: postgresql://postgres:ci_e2e_password@localhost:5432/petshop_e2e?schema=public
+      DIRECT_URL: postgresql://postgres:ci_e2e_password@localhost:5432/petshop_e2e?schema=public
+      JWT_ACCESS_SECRET: ci-e2e-access-secret-minimum-32-chars
+      JWT_REFRESH_SECRET: ci-e2e-refresh-secret-minimum-32-chars
+      COOKIE_SECURE: 'false'
+      LOG_LEVEL: warn
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run build --workspace=@petshop/shared
+
+      - name: Apply migrations and seed isolated E2E database
+        run: |
+          npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+          npm run db:seed
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Run Playwright E2E & accessibility suite
+        run: npx playwright test
+
+      - name: Upload Playwright report and failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

@@ -8,6 +8,7 @@ import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
 import { AuthUser, requirePermission } from '../../common/rbac';
 import { toSlug } from '../../utils/slug';
+import { sanitizePlainText } from '../../utils/sanitize';
 import { welfareService } from '../compliance/welfare.service';
 
 export class SellerService {
@@ -50,13 +51,13 @@ export class SellerService {
       const seller = await tx.sellerProfile.create({
         data: {
           userId,
-          sellerName: data.sellerName,
-          businessName: data.businessName,
+          sellerName: sanitizePlainText(data.sellerName),
+          businessName: sanitizePlainText(data.businessName),
           slug,
           sellerType: data.sellerType as SellerType,
           email: data.email,
           phone: data.phone,
-          businessAddress: data.businessAddress,
+          businessAddress: sanitizePlainText(data.businessAddress),
           city: data.city,
           state: data.state,
           postalCode: data.postalCode,

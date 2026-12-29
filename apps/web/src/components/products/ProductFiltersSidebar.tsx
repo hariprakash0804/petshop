@@ -82,6 +82,7 @@ export function ProductFiltersSidebar({
           <input
             type="number"
             min={0}
+            aria-label="Minimum price"
             placeholder="Min"
             value={filters.minPrice ?? ''}
             onChange={(e) =>
@@ -95,6 +96,7 @@ export function ProductFiltersSidebar({
           <input
             type="number"
             min={0}
+            aria-label="Maximum price"
             placeholder="Max"
             value={filters.maxPrice ?? ''}
             onChange={(e) =>

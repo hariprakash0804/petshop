@@ -7,6 +7,7 @@ import {
 } from '@petshop/shared';
 import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
+import { sanitizePlainText, sanitizeSafeUrl } from '../../utils/sanitize';
 
 export class AccountService {
   async getMyProfile(userId: string) {
@@ -45,10 +46,10 @@ export class AccountService {
     const updated = await prisma.user.update({
       where: { id: userId },
       data: {
-        firstName: data.firstName,
-        lastName: data.lastName,
+        firstName: sanitizePlainText(data.firstName),
+        lastName: sanitizePlainText(data.lastName),
         phone: data.phone === '' ? null : (data.phone ?? null),
-        ...(data.avatarUrl !== undefined ? { avatarUrl: data.avatarUrl } : {}),
+        ...(data.avatarUrl !== undefined ? { avatarUrl: sanitizeSafeUrl(data.avatarUrl) } : {}),
       },
       select: {
         id: true,

@@ -1,0 +1,106 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_release:
+        description: 'Type DEPLOY_PRODUCTION to confirm deploying validated main commit'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Production Release (Approval Gated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: https://petshop.in
+    steps:
+      - name: Verify main branch and confirmation input
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Production deployments are restricted to refs/heads/main"
+            exit 1
+          fi
+          if [ "${{ inputs.confirm_release }}" != "DEPLOY_PRODUCTION" ]; then
+            echo "Confirmation input mismatch"
+            exit 1
+          fi
+
+      - name: Checkout main commit
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Verify required production secrets are configured
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          RENDER_PRODUCTION_DEPLOY_HOOK: ${{ secrets.RENDER_PRODUCTION_DEPLOY_HOOK }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          for var in DIRECT_URL RENDER_PRODUCTION_DEPLOY_HOOK VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required production secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Prisma migrations on Neon production (direct connection)
+        env:
+          DATABASE_URL: ${{ secrets.DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+          npx prisma migrate status --schema=apps/api/prisma/schema.prisma
+
+      - name: Trigger Render production backend deployment
+        env:
+          HOOK_URL: ${{ secrets.RENDER_PRODUCTION_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$HOOK_URL" > /dev/null
+
+      - name: Deploy Vercel production frontend
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx vercel build --prod --token="$VERCEL_TOKEN"
+          npx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+      - name: Run production health and readiness smoke tests
+        run: |
+          for i in $(seq 1 18); do
+            if curl -fsS "https://api.petshop.in/ready" | grep -q '"database":"connected"'; then
+              echo "Production API ready"
+              break
+            fi
+            if [ "$i" -eq 18 ]; then
+              echo "Production API failed readiness check"
+              exit 1
+            fi
+            sleep 10
+          done
+
+      - name: Record deployed commit SHA
+        run: |
+          echo "### Production Deployment Recorded" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit SHA: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Triggered by: \`${{ github.actor }}\`" >> "$GITHUB_STEP_SUMMARY"

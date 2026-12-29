@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ShopLayout } from './components/layout/ShopLayout';
 import { AdminLayout } from './components/layout/AdminLayout';
-import { useAuthStore } from './stores/authStore';
+import { AuthUserState, useAuthStore } from './stores/authStore';
+import { graphqlRequest } from './services/graphqlClient';
 
 const HomePage = lazy(() => import('./pages/shop/HomePage'));
 const ProductListPage = lazy(() => import('./pages/products/ProductListPage'));
@@ -72,6 +73,10 @@ const queryClient = new QueryClient({
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const token = useAuthStore((s) => s.accessToken);
+  const isBootstrapping = useAuthStore((s) => s.isBootstrapping);
+  if (isBootstrapping) {
+    return <PageLoader />;
+  }
   if (!token) {
     return <Navigate to="/login" replace />;
   }
@@ -80,6 +85,10 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 function AdminGuard({ children }: { children: React.ReactNode }) {
   const isAdmin = useAuthStore((s) => s.isAdmin());
+  const isBootstrapping = useAuthStore((s) => s.isBootstrapping);
+  if (isBootstrapping) {
+    return <PageLoader />;
+  }
   if (!isAdmin) {
     return <Navigate to="/login" replace />;
   }
@@ -94,7 +103,48 @@ function PageLoader() {
   );
 }
 
+let bootstrapPromise: Promise<void> | null = null;
+
 export function App() {
+  useEffect(() => {
+    const state = useAuthStore.getState();
+    if (state.accessToken) {
+      state.setBootstrapped();
+      return;
+    }
+
+    if (!bootstrapPromise) {
+      bootstrapPromise = graphqlRequest<{
+        refreshToken: { accessToken: string; user: AuthUserState };
+      }>(
+        `mutation BootstrapRefresh {
+          refreshToken {
+            accessToken
+            user {
+              id
+              email
+              firstName
+              lastName
+              roles
+              permissions
+            }
+          }
+        }`,
+      )
+        .then((res) => {
+          if (res.refreshToken?.accessToken) {
+            useAuthStore.getState().setSession(res.refreshToken.accessToken, res.refreshToken.user);
+          }
+        })
+        .catch(() => {
+          // No active refresh session cookie; proceed as guest
+        })
+        .finally(() => {
+          useAuthStore.getState().setBootstrapped();
+        });
+    }
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>

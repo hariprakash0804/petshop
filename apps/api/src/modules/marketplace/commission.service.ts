@@ -132,10 +132,17 @@ export class CommissionService {
         },
       });
 
-      await tx.sellerCommission.updateMany({
-        where: { id: { in: eligible.map((c) => c.id) } },
+      const updated = await tx.sellerCommission.updateMany({
+        where: { id: { in: eligible.map((c) => c.id) }, payoutId: null },
         data: { payoutId: payout.id },
       });
+
+      if (updated.count !== eligible.length) {
+        throw new AppError(
+          'Concurrent payout modification detected. Please retry.',
+          'CONFLICT',
+        );
+      }
 
       await tx.auditLog.create({
         data: {

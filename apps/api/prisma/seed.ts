@@ -1,6 +1,11 @@
 import { PrismaClient, RoleName } from '@prisma/client';
 import { PermissionKey } from '@petshop/shared';
 
+if (process.env.NODE_ENV === 'production') {
+  console.error('FATAL: Development seed script cannot be executed in NODE_ENV=production.');
+  process.exit(1);
+}
+
 const prisma = new PrismaClient();
 
 const PERMISSIONS: Array<{ key: PermissionKey; description: string }> = [

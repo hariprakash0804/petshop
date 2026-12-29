@@ -2,6 +2,7 @@ import { PermissionKey, sendMessageSchema } from '@petshop/shared';
 import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
 import { AuthUser } from '../../common/rbac';
+import { sanitizePlainText } from '../../utils/sanitize';
 import { notificationService } from '../notifications/notification.service';
 
 export class MessagingService {
@@ -77,6 +78,10 @@ export class MessagingService {
     }
 
     const data = parsed.data;
+    const cleanBody = sanitizePlainText(data.body);
+    if (!cleanBody) {
+      throw new AppError('Message cannot be empty', 'BAD_USER_INPUT');
+    }
     let conversationId = data.conversationId;
     let recipientIds: string[] = [];
 
@@ -120,7 +125,7 @@ export class MessagingService {
         data: {
           conversationId: conversationId!,
           senderId: userId,
-          body: data.body,
+          body: cleanBody,
         },
         include: { sender: { select: { firstName: true, lastName: true } } },
       });

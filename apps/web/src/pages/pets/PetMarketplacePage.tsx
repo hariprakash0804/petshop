@@ -92,18 +92,21 @@ export function PetMarketplacePage({ defaultSpecies }: PetMarketplacePageProps) 
       {/* Filters */}
       <div className="mt-6 grid gap-3 sm:grid-cols-4">
         <input
+          aria-label="Filter by breed"
           placeholder="Filter by breed..."
           value={breed}
           onChange={(e) => setBreed(e.target.value)}
           className="rounded-xl border border-secondary-dark bg-white px-3.5 py-2 text-sm"
         />
         <input
+          aria-label="Filter by city"
           placeholder="Filter by city..."
           value={city}
           onChange={(e) => setCity(e.target.value)}
           className="rounded-xl border border-secondary-dark bg-white px-3.5 py-2 text-sm"
         />
         <select
+          aria-label="Filter by gender"
           value={gender}
           onChange={(e) => setGender(e.target.value)}
           className="rounded-xl border border-secondary-dark bg-white px-3.5 py-2 text-sm"
@@ -114,6 +117,7 @@ export function PetMarketplacePage({ defaultSpecies }: PetMarketplacePageProps) 
         </select>
         <input
           type="number"
+          aria-label="Maximum price in dollars"
           placeholder="Max Price ($)"
           value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)}

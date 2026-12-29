@@ -7,6 +7,7 @@ import {
 import { prisma } from '../../database/prisma';
 import { AppError } from '../../common/errors';
 import { AuthUser, requirePermission } from '../../common/rbac';
+import { sanitizePlainText } from '../../utils/sanitize';
 
 export class ReviewService {
   private async recalculateProductRatingTx(tx: Prisma.TransactionClient, productId: string) {
@@ -150,8 +151,8 @@ export class ReviewService {
           productId: data.productId,
           userId,
           rating: data.rating,
-          title: data.title ?? null,
-          comment: data.comment,
+          title: data.title ? sanitizePlainText(data.title) : null,
+          comment: sanitizePlainText(data.comment),
           imageUrls: (data.imageUrls ?? []) as Prisma.InputJsonValue,
           isVerifiedPurchase,
           status: isVerifiedPurchase ? ReviewStatus.APPROVED : ReviewStatus.PENDING,

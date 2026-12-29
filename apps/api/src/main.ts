@@ -1,5 +1,6 @@
 import { createApp } from './app';
 import { env } from './config/env';
+import { prisma } from './database/prisma';
 import { logger } from './utils/logger';
 
 async function bootstrap(): Promise<void> {
@@ -13,6 +14,7 @@ async function bootstrap(): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down gracefully...');
     await apolloServer.stop();
+    await prisma.$disconnect();
     server.close(() => {
       logger.info('HTTP server closed');
       process.exit(0);

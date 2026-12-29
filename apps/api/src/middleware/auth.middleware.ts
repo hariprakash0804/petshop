@@ -39,8 +39,17 @@ export function assertCsrfOrigin(req: Request): void {
     return;
   }
   const origin = req.headers.origin;
-  if (origin && origin !== env.CLIENT_URL) {
+  if (origin && !env.ALLOWED_ORIGINS.includes(origin)) {
     throw new AppError('CSRF origin check failed', 'FORBIDDEN');
+  }
+  if ((env.NODE_ENV === 'production' || env.NODE_ENV === 'staging') && !origin) {
+    const referer = req.headers.referer;
+    const refererAllowed =
+      typeof referer === 'string' &&
+      env.ALLOWED_ORIGINS.some((allowed) => referer.startsWith(allowed));
+    if (!refererAllowed) {
+      throw new AppError('CSRF origin header required', 'FORBIDDEN');
+    }
   }
 }
 
