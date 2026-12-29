@@ -99,33 +99,36 @@ describe('Phase 7 Engagement, Notifications, Messaging, Support & Promotions Tes
   });
 
   afterAll(async () => {
-    await prisma.review.deleteMany({
-      where: { userId: { in: [custAId, custBId] }, productId: seededProductId },
-    });
-    await prisma.order.deleteMany({ where: { userId: custAId } });
-    await prisma.conversation.deleteMany({
-      where: { participants: { some: { userId: { in: [custAId, custBId] } } } },
-    });
-    await prisma.supportTicket.deleteMany({ where: { userId: custAId } });
-    await prisma.notification.deleteMany({
-      where: { userId: { in: [custAId, custBId, outsiderId] } },
-    });
-    await prisma.notificationPreference.deleteMany({
-      where: { userId: { in: [custAId, custBId] } },
-    });
-    if (createdBannerIds.length > 0) {
-      await prisma.promotionalBanner.deleteMany({ where: { id: { in: createdBannerIds } } });
+    try {
+      await prisma.review.deleteMany({
+        where: { userId: { in: [custAId, custBId] } },
+      });
+      await prisma.order.deleteMany({ where: { userId: custAId } });
+      await prisma.conversation.deleteMany({
+        where: { participants: { some: { userId: { in: [custAId, custBId] } } } },
+      });
+      await prisma.supportTicket.deleteMany({ where: { userId: custAId } });
+      await prisma.notification.deleteMany({
+        where: { userId: { in: [custAId, custBId, outsiderId] } },
+      });
+      await prisma.notificationPreference.deleteMany({
+        where: { userId: { in: [custAId, custBId] } },
+      });
+      if (createdBannerIds.length > 0) {
+        await prisma.promotionalBanner.deleteMany({ where: { id: { in: createdBannerIds } } });
+      }
+      await prisma.auditLog.deleteMany({
+        where: { actorId: { in: [custAId, custBId, adminId] } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: [custAId, custBId, outsiderId, adminId] } },
+      });
+    } finally {
+      if (apolloServer) {
+        await apolloServer.stop();
+      }
+      await prisma.$disconnect();
     }
-    await prisma.auditLog.deleteMany({
-      where: { actorId: { in: [custAId, custBId, adminId] } },
-    });
-    await prisma.user.deleteMany({
-      where: { id: { in: [custAId, custBId, outsiderId, adminId] } },
-    });
-    if (apolloServer) {
-      await apolloServer.stop();
-    }
-    await prisma.$disconnect();
   });
 
   it('supports verified purchase reviews, duplicate prevention, and rating aggregation', async () => {

@@ -188,6 +188,8 @@ describe('Multi-Vendor Marketplace & Live Pet Compliance Integration Tests', () 
       .send({
         query: `mutation { verifySeller(sellerId: "${sellerAId}", productsApproved: true, livePetsApproved: true) { status canSellLivePets } }`,
       });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.errors).toBeUndefined();
     expect(verifyRes.body.data.verifySeller.canSellLivePets).toBe(true);
 
     // 5. Illegal wildlife species rejected

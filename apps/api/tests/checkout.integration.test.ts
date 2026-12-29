@@ -40,12 +40,13 @@ describe('Checkout, Pricing, Concurrency, Payments & Orders Integration Tests', 
     ],
   });
 
-  let addressAId: string;
-  let addressBId: string;
-  let testProductId: string;
-  let testVariantId: string;
-  let activeCouponCode: string;
-  let expiredCouponCode: string;
+  let addressAId: string | undefined;
+  let addressBId: string | undefined;
+  let testProductId: string | undefined;
+  let testVariantId: string | undefined;
+  let activeCouponCode: string | undefined;
+  let expiredCouponCode: string | undefined;
+  const createdCouponCodes: string[] = [];
 
   beforeAll(async () => {
     for (const u of [
@@ -150,6 +151,7 @@ describe('Checkout, Pricing, Concurrency, Payments & Orders Integration Tests', 
         },
       ],
     });
+    createdCouponCodes.push(activeCouponCode, expiredCouponCode);
 
     const created = await createApp();
     app = created.app;
@@ -157,28 +159,36 @@ describe('Checkout, Pricing, Concurrency, Payments & Orders Integration Tests', 
   });
 
   afterAll(async () => {
-    const orders = await prisma.order.findMany({
-      where: { userId: { in: [custAId, custBId] } },
-      select: { id: true },
-    });
-    const orderIds = orders.map((o) => o.id);
-    if (orderIds.length > 0) {
-      await prisma.inventoryTransaction.deleteMany({ where: { referenceId: { in: orderIds } } });
-      await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+    try {
+      const orders = await prisma.order.findMany({
+        where: { userId: { in: [custAId, custBId] } },
+        select: { id: true },
+      });
+      const orderIds = orders.map((o) => o.id);
+      if (orderIds.length > 0) {
+        await prisma.inventoryTransaction.deleteMany({ where: { referenceId: { in: orderIds } } });
+        await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+      }
+      const couponCodes = createdCouponCodes.filter((code): code is string => Boolean(code));
+      if (couponCodes.length > 0) {
+        await prisma.coupon.deleteMany({
+          where: { code: { in: couponCodes } },
+        });
+      }
+      await prisma.cart.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
+      await prisma.address.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
+      if (testProductId) {
+        await prisma.product.deleteMany({ where: { id: testProductId } });
+      }
+      await prisma.notification.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
+      await prisma.auditLog.deleteMany({ where: { actorId: { in: [custAId, custBId, adminId] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [custAId, custBId, adminId] } } });
+    } finally {
+      if (apolloServer) {
+        await apolloServer.stop();
+      }
+      await prisma.$disconnect();
     }
-    await prisma.coupon.deleteMany({
-      where: { code: { in: [activeCouponCode, expiredCouponCode] } },
-    });
-    await prisma.cart.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
-    await prisma.address.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
-    await prisma.product.deleteMany({ where: { id: testProductId } });
-    await prisma.notification.deleteMany({ where: { userId: { in: [custAId, custBId] } } });
-    await prisma.auditLog.deleteMany({ where: { actorId: { in: [custAId, custBId, adminId] } } });
-    await prisma.user.deleteMany({ where: { id: { in: [custAId, custBId, adminId] } } });
-    if (apolloServer) {
-      await apolloServer.stop();
-    }
-    await prisma.$disconnect();
   });
 
   it('computes backend-authoritative pricing, rejects expired coupons, and places idempotent COD order', async () => {
