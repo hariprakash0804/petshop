@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: staging
-      url: https://staging.petshop.in
+      url: https://petshop-puce-three.vercel.app
     steps:
       - name: Checkout validated main commit
         uses: actions/checkout@v4
