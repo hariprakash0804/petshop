@@ -7,11 +7,19 @@ import { AuthUser, requirePermission } from '../../common/rbac';
 
 const platformSettingsSchema = z.object({
   platformName: z.string().trim().min(2).max(80).default('PetShop 2.0'),
-  currency: z.string().trim().min(3).max(3).default('USD'),
+  country: z.string().trim().min(2).max(2).default('IN'),
+  currency: z.string().trim().min(3).max(3).default('INR'),
+  currencySymbol: z.string().trim().min(1).max(4).default('₹'),
+  locale: z.string().trim().min(2).max(16).default('en-IN'),
+  timezone: z.string().trim().min(2).max(64).default('Asia/Kolkata'),
+  platformState: z.string().trim().min(2).max(80).default('Tamil Nadu'),
+  legalBusinessName: z.string().trim().min(2).max(120).default('PetShop 2.0 Commerce'),
+  gstin: z.string().trim().max(20).optional().nullable().default(null),
+  invoicePrefix: z.string().trim().min(2).max(16).default('PS-INV'),
   taxRatePercent: z.coerce.number().min(0).max(30).default(8),
-  freeShippingThreshold: z.coerce.number().min(0).max(1000).default(49),
-  standardShippingFee: z.coerce.number().min(0).max(100).default(5.99),
-  expressShippingFee: z.coerce.number().min(0).max(200).default(14.99),
+  freeShippingThreshold: z.coerce.number().min(0).max(100000).default(499),
+  standardShippingFee: z.coerce.number().min(0).max(5000).default(49),
+  expressShippingFee: z.coerce.number().min(0).max(5000).default(149),
   defaultCommissionPercent: z.coerce.number().min(0).max(50).default(10),
   defaultLowStockThreshold: z.coerce.number().int().min(1).max(100).default(5),
 });

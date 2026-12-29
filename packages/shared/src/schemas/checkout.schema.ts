@@ -27,7 +27,7 @@ export const updateCouponSchema = createCouponSchema.partial();
 export const placeOrderSchema = z.object({
   addressId: z.string().uuid('Valid delivery address is required'),
   shippingMethod: ShippingMethodEnum.default('STANDARD'),
-  paymentMethod: z.enum(['COD', 'STRIPE_STUB']).default('COD'),
+  paymentMethod: z.enum(['COD', 'STRIPE_STUB', 'RAZORPAY']).default('COD'),
   couponCode: z.string().trim().toUpperCase().optional().nullable(),
   idempotencyKey: z.string().trim().min(8).max(128),
   notes: z.string().trim().max(500).optional().nullable(),

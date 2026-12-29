@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { graphqlRequest } from '../../services/graphqlClient';
 import { CANCEL_ORDER, GET_MY_ORDER, REQUEST_RETURN } from '../../graphql/checkout';
+import { useAuthStore } from '../../stores/authStore';
 
 interface OrderDetailDTO {
   id: string;
@@ -104,9 +105,36 @@ export function OrderDetailPage() {
             <span className="font-semibold text-accent">{order.status}</span>
           </p>
         </div>
-        <span className="rounded-xl bg-secondary px-4 py-2 text-sm font-bold text-primary">
-          ${order.grandTotal.toFixed(2)}
-        </span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={async () => {
+              const token = useAuthStore.getState().accessToken;
+              const apiBase = import.meta.env.VITE_API_URL ?? '';
+              const res = await fetch(`${apiBase}/api/invoices/${order.id}/pdf`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+                credentials: 'include',
+              });
+              if (!res.ok) {
+                setFeedback('Unable to download invoice PDF');
+                return;
+              }
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `invoice-${order.orderNumber}.pdf`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="rounded-xl border border-primary px-3 py-2 text-xs font-semibold text-primary hover:bg-secondary/40"
+          >
+            Download Invoice (PDF)
+          </button>
+          <span className="rounded-xl bg-secondary px-4 py-2 text-sm font-bold text-primary">
+            ${order.grandTotal.toFixed(2)}
+          </span>
+        </div>
       </div>
 
       {feedback && (

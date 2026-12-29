@@ -15,6 +15,9 @@ import {
   Star,
   Menu,
   ArrowLeft,
+  Percent,
+  Truck,
+  Activity,
 } from 'lucide-react';
 import { PermissionKey, RoleName } from '@petshop/shared';
 import { useAuthStore } from '../../stores/authStore';
@@ -39,6 +42,9 @@ const ADMIN_NAV: NavItem[] = [
   { to: '/admin/reviews', label: 'Reviews', icon: Star, permission: PermissionKey.REVIEW_MANAGE },
   { to: '/admin/reports', label: 'Reports & CSV', icon: FileSpreadsheet, permission: PermissionKey.ANALYTICS_READ },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: ScrollText, permission: PermissionKey.AUDIT_LOG_READ },
+  { to: '/admin/operations', label: 'Operations', icon: Activity, permission: PermissionKey.AUDIT_LOG_READ },
+  { to: '/admin/tax', label: 'GST & Tax', icon: Percent, permission: PermissionKey.ROLE_MANAGE },
+  { to: '/admin/shipping-zones', label: 'Shipping Zones', icon: Truck, permission: PermissionKey.ROLE_MANAGE },
   { to: '/admin/settings', label: 'Settings', icon: Settings, permission: PermissionKey.ROLE_MANAGE },
 ];
 

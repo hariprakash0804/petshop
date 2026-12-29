@@ -15,6 +15,7 @@ export const orderTypeDefs = /* GraphQL */ `
   enum PaymentProvider {
     COD
     STRIPE_STUB
+    RAZORPAY
   }
 
   enum PaymentStatus {
@@ -24,6 +25,7 @@ export const orderTypeDefs = /* GraphQL */ `
     PAID
     FAILED
     CANCELLED
+    REFUND_PENDING
     REFUNDED
     PARTIALLY_REFUNDED
   }
@@ -174,6 +176,33 @@ export const orderTypeDefs = /* GraphQL */ `
     dateTo: String
   }
 
+  type RazorpayOrderPayload {
+    keyId: String!
+    providerOrderId: String!
+    amountPaise: Int!
+    currency: String!
+    orderId: ID!
+    orderNumber: String!
+  }
+
+  type PaymentReconciliationItem {
+    paymentId: ID!
+    orderId: ID!
+    orderNumber: String!
+    provider: PaymentProvider!
+    status: PaymentStatus!
+    amountPaise: Int!
+    currency: String!
+    consistent: Boolean!
+    issues: [String!]!
+  }
+
+  input VerifyRazorpayPaymentInput {
+    orderId: ID!
+    razorpayPaymentId: String!
+    razorpaySignature: String!
+  }
+
   extend type Query {
     previewCheckout(shippingMethod: ShippingMethod = STANDARD, couponCode: String): CheckoutPricing!
     myOrders: [Order!]!
@@ -182,10 +211,14 @@ export const orderTypeDefs = /* GraphQL */ `
     adminOrders(filter: AdminOrderFilterInput): [Order!]!
     adminOrder(id: ID!): Order!
     inventoryTransactions(limit: Int = 50): [InventoryTransactionLog!]!
+    adminPaymentReconciliation(verifyWithGateway: Boolean = false): [PaymentReconciliationItem!]!
   }
 
   extend type Mutation {
     placeOrder(input: PlaceOrderInput!): Order!
+    createRazorpayOrder(orderId: ID!): RazorpayOrderPayload!
+    verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): Order!
+    adminRefundPayment(paymentId: ID!, amountInr: Float, reason: String, idempotencyKey: String): Payment!
     cancelOrder(orderId: ID!, reason: String!): Order!
     requestReturn(input: RequestReturnInput!): ReturnRequest!
     updateOrderStatus(orderId: ID!, status: OrderStatus!, note: String): Order!
@@ -298,12 +331,51 @@ export const orderResolvers = {
         sku: r.inventory.variant.sku,
       }));
     },
+
+    adminPaymentReconciliation: async (
+      _parent: unknown,
+      args: { verifyWithGateway?: boolean },
+      ctx: GraphQLContext,
+    ) => {
+      const actor = requirePermission(ctx.user, PermissionKey.ANALYTICS_READ);
+      return paymentService.reconcilePayments(actor, args.verifyWithGateway ?? false);
+    },
   },
 
   Mutation: {
     placeOrder: async (_parent: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
       const user = requireAuth(ctx.user);
       return orderService.placeOrder(user.id, args.input);
+    },
+
+    createRazorpayOrder: async (_parent: unknown, args: { orderId: string }, ctx: GraphQLContext) => {
+      const user = requireAuth(ctx.user);
+      return paymentService.createRazorpayOrderForCustomer(user.id, args.orderId);
+    },
+
+    verifyRazorpayPayment: async (
+      _parent: unknown,
+      args: { input: { orderId: string; razorpayPaymentId: string; razorpaySignature: string } },
+      ctx: GraphQLContext,
+    ) => {
+      const user = requireAuth(ctx.user);
+      return paymentService.verifyRazorpayCheckoutPayment(user.id, args.input);
+    },
+
+    adminRefundPayment: async (
+      _parent: unknown,
+      args: { paymentId: string; amountInr?: number; reason?: string; idempotencyKey?: string },
+      ctx: GraphQLContext,
+    ) => {
+      const actor = requirePermission(ctx.user, PermissionKey.ORDER_MANAGE);
+      return paymentService.processRazorpayRefund(
+        actor,
+        args.paymentId,
+        args.amountInr,
+        args.reason,
+        undefined,
+        args.idempotencyKey,
+      );
     },
 
     cancelOrder: async (

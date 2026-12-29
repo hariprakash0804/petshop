@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { indianMobileRegex } from '../constants/india';
 
 export const AddressTypeEnum = z.enum(['HOME', 'WORK', 'OTHER']);
 
@@ -13,19 +14,31 @@ export const addressSchema = z
     phone: z.string().trim().regex(phoneRegex, 'Enter a valid phone number'),
     streetLine1: z.string().trim().min(4, 'Address line 1 is required').max(150),
     streetLine2: z.string().trim().max(150).optional().nullable(),
+    landmark: z.string().trim().max(100).optional().nullable(),
+    locality: z.string().trim().max(80).optional().nullable(),
     city: z.string().trim().min(2, 'City is required').max(80),
     state: z.string().trim().min(2, 'State is required').max(80),
     postalCode: z.string().trim().min(4, 'Postal code is required').max(12),
     country: z.string().trim().min(2).max(2).toUpperCase().default('IN'),
     isDefault: z.boolean().default(false),
+    isDefaultBilling: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
-    if (data.country === 'IN' && !indianPinRegex.test(data.postalCode)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['postalCode'],
-        message: 'Indian PIN code must be 6 digits (cannot start with 0)',
-      });
+    if (data.country === 'IN') {
+      if (!indianPinRegex.test(data.postalCode)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['postalCode'],
+          message: 'Indian PIN code must be 6 digits (cannot start with 0)',
+        });
+      }
+      if (!indianMobileRegex.test(data.phone)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['phone'],
+          message: 'Enter a valid 10-digit Indian mobile number (with optional +91)',
+        });
+      }
     }
   });
 
@@ -36,11 +49,14 @@ export const updateAddressSchema = z.object({
   phone: z.string().trim().regex(phoneRegex, 'Enter a valid phone number').optional(),
   streetLine1: z.string().trim().min(4).max(150).optional(),
   streetLine2: z.string().trim().max(150).optional().nullable(),
+  landmark: z.string().trim().max(100).optional().nullable(),
+  locality: z.string().trim().max(80).optional().nullable(),
   city: z.string().trim().min(2).max(80).optional(),
   state: z.string().trim().min(2).max(80).optional(),
   postalCode: z.string().trim().min(4).max(12).optional(),
   country: z.string().trim().min(2).max(2).toUpperCase().optional(),
   isDefault: z.boolean().optional(),
+  isDefaultBilling: z.boolean().optional(),
 });
 
 export const updateProfileSchema = z.object({

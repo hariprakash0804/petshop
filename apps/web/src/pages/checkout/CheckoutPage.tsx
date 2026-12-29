@@ -7,8 +7,35 @@ import { AddressInput, addressSchema, ShippingMethod } from '@petshop/shared';
 import { CheckCircle2, MapPin, Truck, CreditCard, Tag } from 'lucide-react';
 import { graphqlRequest } from '../../services/graphqlClient';
 import { CREATE_ADDRESS, GET_MY_ADDRESSES } from '../../graphql/shopping';
-import { PLACE_ORDER, PREVIEW_CHECKOUT } from '../../graphql/checkout';
+import {
+  CREATE_RAZORPAY_ORDER,
+  PLACE_ORDER,
+  PREVIEW_CHECKOUT,
+  VERIFY_RAZORPAY_PAYMENT,
+} from '../../graphql/checkout';
 import { useCartStore } from '../../stores/cartStore';
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+      on: (event: string, cb: (res: unknown) => void) => void;
+    };
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 interface AddressDTO {
   id: string;
@@ -52,6 +79,8 @@ export function CheckoutPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponFeedback, setCouponFeedback] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'RAZORPAY'>('COD');
+  const [pendingRazorpayOrderId, setPendingRazorpayOrderId] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [showNewAddress, setShowNewAddress] = useState(false);
 
@@ -94,19 +123,85 @@ export function CheckoutPage() {
     },
   });
 
+  const openRazorpayCheckout = async (orderId: string) => {
+    setCheckoutError(null);
+    const loaded = await loadRazorpayScript();
+    if (!loaded || !window.Razorpay) {
+      setPendingRazorpayOrderId(orderId);
+      setCheckoutError('Unable to load Razorpay Checkout script. Please retry.');
+      return;
+    }
+
+    const rzpOrder = await graphqlRequest<{
+      createRazorpayOrder: {
+        keyId: string;
+        providerOrderId: string;
+        amountPaise: number;
+        currency: string;
+        orderId: string;
+        orderNumber: string;
+      };
+    }>(CREATE_RAZORPAY_ORDER, { orderId });
+
+    const payload = rzpOrder.createRazorpayOrder;
+    const rzp = new window.Razorpay({
+      key: payload.keyId,
+      amount: payload.amountPaise,
+      currency: payload.currency,
+      name: 'PetShop 2.0',
+      description: `Order #${payload.orderNumber}`,
+      order_id: payload.providerOrderId,
+      handler: async (response: {
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => {
+        try {
+          await graphqlRequest(VERIFY_RAZORPAY_PAYMENT, {
+            input: {
+              orderId: payload.orderId,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            },
+          });
+          void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+          navigate(`/orders/${payload.orderId}/confirmation`);
+        } catch (err) {
+          setPendingRazorpayOrderId(payload.orderId);
+          setCheckoutError(
+            err instanceof Error ? err.message : 'Payment verification failed. Please retry.',
+          );
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          setPendingRazorpayOrderId(payload.orderId);
+          setCheckoutError('Payment window closed before completion. You can retry payment.');
+        },
+      },
+      theme: { color: '#1B4332' },
+    });
+
+    rzp.on('payment.failed', () => {
+      setPendingRazorpayOrderId(payload.orderId);
+      setCheckoutError('Payment failed. Please retry or choose another method.');
+    });
+
+    rzp.open();
+  };
+
   const placeOrderMutation = useMutation({
     mutationFn: () =>
       graphqlRequest<{ placeOrder: { id: string } }>(PLACE_ORDER, {
         input: {
           addressId: activeAddressId,
           shippingMethod,
-          paymentMethod: 'COD',
+          paymentMethod,
           couponCode: appliedCoupon,
           idempotencyKey,
           notes: notes.trim() || null,
         },
       }),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       setCart({
         id: null,
         items: [],
@@ -119,6 +214,19 @@ export function CheckoutPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['cart'] });
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+
+      if (paymentMethod === 'RAZORPAY') {
+        try {
+          await openRazorpayCheckout(res.placeOrder.id);
+        } catch (err) {
+          setPendingRazorpayOrderId(res.placeOrder.id);
+          setCheckoutError(
+            err instanceof Error ? err.message : 'Failed to initialize Razorpay checkout.',
+          );
+        }
+        return;
+      }
+
       navigate(`/orders/${res.placeOrder.id}/confirmation`);
     },
     onError: (err: Error) => setCheckoutError(err.message),
@@ -362,14 +470,48 @@ export function CheckoutPage() {
           {step === 3 && (
             <div className="rounded-2xl border border-secondary-dark bg-white p-6 space-y-5">
               <h2 className="text-lg font-bold text-primary">Payment Method</h2>
-              <div className="rounded-xl border border-primary bg-secondary/40 p-4">
-                <div className="flex items-center gap-2 font-semibold text-primary">
-                  <CheckCircle2 className="h-4 w-4" />
-                  Cash on Delivery (COD)
-                </div>
-                <p className="mt-1 text-xs text-charcoal/70">
-                  Pay safely in cash or UPI upon delivery. No card details stored.
-                </p>
+              <div className="space-y-3">
+                <label
+                  className={`block cursor-pointer rounded-xl border p-4 ${
+                    paymentMethod === 'COD' ? 'border-primary bg-secondary/40' : 'border-secondary-dark'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold text-primary">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'COD'}
+                      onChange={() => setPaymentMethod('COD')}
+                    />
+                    <CheckCircle2 className="h-4 w-4" />
+                    Cash on Delivery (COD)
+                  </div>
+                  <p className="mt-1 text-xs text-charcoal/70">
+                    Pay safely in cash or UPI upon delivery. No card details stored.
+                  </p>
+                </label>
+
+                <label
+                  className={`block cursor-pointer rounded-xl border p-4 ${
+                    paymentMethod === 'RAZORPAY'
+                      ? 'border-primary bg-secondary/40'
+                      : 'border-secondary-dark'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold text-primary">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'RAZORPAY'}
+                      onChange={() => setPaymentMethod('RAZORPAY')}
+                    />
+                    <CreditCard className="h-4 w-4" />
+                    Razorpay (UPI, Cards &amp; NetBanking — INR)
+                  </div>
+                  <p className="mt-1 text-xs text-charcoal/70">
+                    Processed securely via Razorpay Standard Checkout. Server-verified signature.
+                  </p>
+                </label>
               </div>
 
               <div>
@@ -385,14 +527,28 @@ export function CheckoutPage() {
                 />
               </div>
 
-              <button
-                type="button"
-                disabled={!activeAddressId || !pricing || placeOrderMutation.isPending}
-                onClick={() => placeOrderMutation.mutate()}
-                className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-white hover:bg-primary-light disabled:opacity-50"
-              >
-                {placeOrderMutation.isPending ? 'Placing Order...' : 'Confirm & Place COD Order'}
-              </button>
+              {pendingRazorpayOrderId ? (
+                <button
+                  type="button"
+                  onClick={() => void openRazorpayCheckout(pendingRazorpayOrderId)}
+                  className="w-full rounded-xl bg-accent py-3 text-sm font-semibold text-white hover:opacity-90"
+                >
+                  Retry Razorpay Payment
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!activeAddressId || !pricing || placeOrderMutation.isPending}
+                  onClick={() => placeOrderMutation.mutate()}
+                  className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-white hover:bg-primary-light disabled:opacity-50"
+                >
+                  {placeOrderMutation.isPending
+                    ? 'Processing Order...'
+                    : paymentMethod === 'RAZORPAY'
+                      ? 'Proceed to Razorpay Payment'
+                      : 'Confirm & Place COD Order'}
+                </button>
+              )}
             </div>
           )}
         </div>

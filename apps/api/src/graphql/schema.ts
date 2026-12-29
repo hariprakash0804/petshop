@@ -11,6 +11,8 @@ import { sellerTypeDefs, sellerResolvers } from '../modules/sellers/seller.graph
 import { petTypeDefs, petResolvers } from '../modules/pets/pet.graphql';
 import { adminTypeDefs, adminResolvers } from '../modules/admin/admin.graphql';
 import { engagementTypeDefs, engagementResolvers } from '../modules/engagement/engagement.graphql';
+import { indiaBusinessTypeDefs, indiaBusinessResolvers } from '../modules/india/india-business.graphql';
+import { monitoringTypeDefs, monitoringResolvers } from '../modules/monitoring/monitoring.graphql';
 
 const baseTypeDefs = /* GraphQL */ `
   type HealthStatus {
@@ -53,6 +55,8 @@ export const typeDefs = [
   petTypeDefs,
   adminTypeDefs,
   engagementTypeDefs,
+  indiaBusinessTypeDefs,
+  monitoringTypeDefs,
 ];
 
 export const resolvers = {
@@ -100,6 +104,8 @@ export const resolvers = {
     ...petResolvers.Query,
     ...adminResolvers.Query,
     ...engagementResolvers.Query,
+    ...indiaBusinessResolvers.Query,
+    ...monitoringResolvers.Query,
   },
   Mutation: {
     ...authResolvers.Mutation,
@@ -115,5 +121,7 @@ export const resolvers = {
     ...petResolvers.Mutation,
     ...adminResolvers.Mutation,
     ...engagementResolvers.Mutation,
+    ...indiaBusinessResolvers.Mutation,
+    ...monitoringResolvers.Mutation,
   },
 };

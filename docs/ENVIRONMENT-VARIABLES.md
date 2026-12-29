@@ -49,3 +49,23 @@ All backend environment variables are validated at startup via Zod in [env.ts](f
 | `R2_PUBLIC_BUCKET` | Public bucket for product/pet/banner media | When `STORAGE_PROVIDER=r2` | No | `petshop-public-media` |
 | `R2_PRIVATE_BUCKET` | Private bucket for seller KYC & vet certificates | When `STORAGE_PROVIDER=r2` | No | `petshop-private-docs` |
 | `R2_PUBLIC_BASE_URL` | Public HTTPS CDN domain for `R2_PUBLIC_BUCKET` | When `STORAGE_PROVIDER=r2` | No | `https://media.petshop.in` |
+
+### 5. Payment Gateway Variables (Razorpay)
+
+| Variable | Purpose | Required Environments | Secret | Example Placeholder |
+| :--- | :--- | :--- | :--- | :--- |
+| `PAYMENT_PROVIDER` | Active payment adapter (`cod`, `razorpay`, `mock`) | All | No | `razorpay` |
+| `RAZORPAY_ENVIRONMENT` | Key mode enforcement (`sandbox` or `live`) | When `PAYMENT_PROVIDER=razorpay` | No | `sandbox` |
+| `RAZORPAY_KEY_ID` | Razorpay public key (`rzp_test_*` or `rzp_live_*`) | When `PAYMENT_PROVIDER=razorpay` | No | `rzp_test_xxxxxxxx` |
+| `RAZORPAY_KEY_SECRET` | Razorpay API secret (server-only) | When `PAYMENT_PROVIDER=razorpay` | **Yes** | `<secret>` |
+| `RAZORPAY_WEBHOOK_SECRET` | HMAC secret for `X-Razorpay-Signature` | When `PAYMENT_PROVIDER=razorpay` | **Yes** | `<webhook-secret>` |
+
+### 6. Transactional Email Variables (Resend)
+
+| Variable | Purpose | Required Environments | Secret | Example Placeholder |
+| :--- | :--- | :--- | :--- | :--- |
+| `EMAIL_PROVIDER` | Active email adapter (`devlog` or `resend`) | All | No | `resend` |
+| `EMAIL_FROM_ADDRESS` | Verified sender email address | All | No | `noreply@petshop.in` |
+| `EMAIL_FROM_NAME` | Sender display name | All | No | `PetShop 2.0` |
+| `RESEND_API_KEY` | Resend server API key | When `EMAIL_PROVIDER=resend` | **Yes** | `<re_api_key>` |
+| `RESEND_WEBHOOK_SECRET` | Svix signing secret for `/api/webhooks/resend` | When `EMAIL_PROVIDER=resend` | **Yes** | `<whsec_secret>` |

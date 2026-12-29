@@ -93,6 +93,7 @@ enum OrderStatus {
 enum PaymentProvider {
   COD
   STRIPE_STUB
+  RAZORPAY
 }
 
 enum PaymentStatus {
@@ -102,6 +103,7 @@ enum PaymentStatus {
   PAID
   FAILED
   CANCELLED
+  REFUND_PENDING
   REFUNDED
   PARTIALLY_REFUNDED
 }
@@ -306,14 +308,17 @@ model Address {
   addressType String   @default("HOME")
   recipient   String
   phone       String
-  streetLine1 String
-  streetLine2 String?
-  city        String
-  state       String
-  postalCode  String
-  country     String   @default("IN")
-  isDefault   Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  streetLine1      String
+  streetLine2      String?
+  landmark         String?
+  locality         String?
+  city             String
+  state            String
+  postalCode       String
+  country          String   @default("IN")
+  isDefault        Boolean  @default(false)
+  isDefaultBilling Boolean  @default(false)
+  createdAt        DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -385,12 +390,16 @@ model Product {
   reviewCount   Int       @default(0)
   soldCount     Int       @default(0)
   deletedAt     DateTime?
+  hsnCode       String?
+  taxCategoryId String?   @db.Uuid
+  weightGrams   Int?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   category      Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   brand         Brand            @relation(fields: [brandId], references: [id], onDelete: Restrict)
   seller        SellerProfile?   @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  taxCategory   TaxCategory?     @relation(fields: [taxCategoryId], references: [id], onDelete: SetNull)
   images        ProductImage[]
   variants      ProductVariant[]
   wishlistItems WishlistItem[]
@@ -570,6 +579,9 @@ model Order {
   idempotencyKey          String?     @unique
   notes                   String?
   createdAt               DateTime    @default(now())
+  currency                String      @default("INR")
+  taxSnapshotJson         Json?
+  shippingSnapshotJson    Json?
   updatedAt               DateTime    @updatedAt
 
   user           User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -579,6 +591,7 @@ model Order {
   payments       Payment[]
   couponUsages   CouponUsage[]
   returnRequests ReturnRequest[]
+  invoice        Invoice?
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -597,6 +610,13 @@ model OrderItem {
   discountAmount      Decimal @default(0) @db.Decimal(10, 2)
   quantity            Int
   lineTotal           Decimal @db.Decimal(10, 2)
+  hsnCode             String?
+  taxCategoryCode     String?
+  taxRatePercent      Decimal? @db.Decimal(5, 2)
+  cgstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  sgstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  igstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  taxRuleVersion      Int?
 
   order   Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
@@ -620,22 +640,39 @@ model OrderStatusHistory {
 }
 
 model Payment {
-  id             String          @id @default(uuid()) @db.Uuid
-  orderId        String          @db.Uuid
-  provider       PaymentProvider @default(COD)
-  status         PaymentStatus   @default(PENDING)
-  amount         Decimal         @db.Decimal(10, 2)
-  transactionRef String?
-  idempotencyKey String?         @unique
-  metadata       Json?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id                String          @id @default(uuid()) @db.Uuid
+  orderId           String          @db.Uuid
+  provider          PaymentProvider @default(COD)
+  status            PaymentStatus   @default(PENDING)
+  amount            Decimal         @db.Decimal(10, 2)
+  currency          String          @default("INR")
+  amountPaise       Int?
+  providerOrderId   String?         @unique
+  providerPaymentId String?         @unique
+  refundedAmount    Decimal         @default(0) @db.Decimal(10, 2)
+  transactionRef    String?
+  idempotencyKey    String?         @unique
+  metadata          Json?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   order        Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
   transactions PaymentTransaction[]
 
   @@index([orderId])
   @@index([status])
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  provider    String
+  eventId     String   @unique
+  eventType   String
+  payload     Json
+  processedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([provider, eventType])
 }
 
 model PaymentTransaction {
@@ -807,6 +844,14 @@ model SellerProfile {
   canSellProducts            Boolean      @default(false)
   canSellLivePets            Boolean      @default(false)
   commissionRatePercent      Decimal      @default(10.00) @db.Decimal(5, 2)
+  entityType                 String?
+  legalBusinessName          String?
+  tradeName                  String?
+  gstin                      String?
+  panRef                     String?
+  panVerificationStatus      String       @default("PENDING")
+  bankVerificationStatus     String       @default("PENDING")
+  taxVerificationStatus      String       @default("PENDING")
   createdAt                  DateTime     @default(now())
   updatedAt                  DateTime     @updatedAt
 
@@ -901,6 +946,13 @@ model SellerOrderItem {
   variantNameSnapshot String
   quantity            Int
   lineTotal           Decimal @db.Decimal(10, 2)
+  hsnCode             String?
+  taxCategoryCode     String?
+  taxRatePercent      Decimal? @db.Decimal(5, 2)
+  cgstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  sgstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  igstAmount          Decimal @default(0) @db.Decimal(10, 2)
+  taxRuleVersion      Int?
 
   sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Cascade)
 
@@ -980,6 +1032,173 @@ model LivePetListing {
   @@index([species, status])
   @@index([locationState, locationCity])
   @@index([askingPrice])
+}
+
+model TaxCategory {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique
+  name        String
+  hsnCode     String?
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  rules    TaxRule[]
+  products Product[]
+}
+
+model TaxRule {
+  id            String    @id @default(uuid()) @db.Uuid
+  taxCategoryId String    @db.Uuid
+  version       Int       @default(1)
+  cgstPercent   Decimal   @default(0) @db.Decimal(5, 2)
+  sgstPercent   Decimal   @default(0) @db.Decimal(5, 2)
+  igstPercent   Decimal   @default(0) @db.Decimal(5, 2)
+  isInclusive   Boolean   @default(false)
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  taxCategory TaxCategory @relation(fields: [taxCategoryId], references: [id], onDelete: Cascade)
+
+  @@unique([taxCategoryId, version])
+  @@index([taxCategoryId, isActive, effectiveFrom])
+}
+
+model InvoiceSequence {
+  prefix     String @id
+  nextNumber Int    @default(1)
+  updatedAt  DateTime @updatedAt
+}
+
+model Invoice {
+  id                      String   @id @default(uuid()) @db.Uuid
+  orderId                 String   @unique @db.Uuid
+  invoiceNumber           String   @unique
+  creditNoteNumber        String?  @unique
+  currency                String   @default("INR")
+  sellerIdentitySnapshot  Json
+  billingAddressSnapshot  Json
+  shippingAddressSnapshot Json
+  lineItemsSnapshot       Json
+  subtotal                Decimal  @db.Decimal(10, 2)
+  discountTotal           Decimal  @db.Decimal(10, 2)
+  taxableTotal            Decimal  @db.Decimal(10, 2)
+  cgstTotal               Decimal  @db.Decimal(10, 2)
+  sgstTotal               Decimal  @db.Decimal(10, 2)
+  igstTotal               Decimal  @db.Decimal(10, 2)
+  shippingTotal           Decimal  @db.Decimal(10, 2)
+  grandTotal              Decimal  @db.Decimal(10, 2)
+  paymentMethod           String
+  paymentStatus           String
+  issuedAt                DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceNumber])
+  @@index([issuedAt])
+}
+
+model ShippingZone {
+  id                    String   @id @default(uuid()) @db.Uuid
+  name                  String   @unique
+  state                 String?
+  pinPrefixes           String[]
+  isServiceable         Boolean  @default(true)
+  codAllowed            Boolean  @default(true)
+  baseFee               Decimal  @default(49.00) @db.Decimal(10, 2)
+  freeShippingThreshold Decimal  @default(499.00) @db.Decimal(10, 2)
+  handlingFee           Decimal  @default(0.00) @db.Decimal(10, 2)
+  perKgFee              Decimal  @default(0.00) @db.Decimal(10, 2)
+  estimatedDays         String   @default("3-5 business days")
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model PrivacyConsentRecord {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  purpose       String
+  granted       Boolean
+  policyVersion String
+  source        String
+  createdAt     DateTime @default(now())
+
+  @@index([userId, purpose, createdAt])
+}
+
+model DataExportRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  status      String    @default("COMPLETED")
+  payloadJson Json?
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  @@index([userId, createdAt])
+}
+
+model AccountDeletionRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  reason      String?
+  status      String    @default("PENDING_REVIEW")
+  reviewedBy  String?   @db.Uuid
+  reviewNote  String?
+  createdAt   DateTime  @default(now())
+  reviewedAt  DateTime?
+
+  @@index([userId, status])
+}
+
+model CompliancePolicyVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  policyKey   String
+  version     String
+  title       String
+  summary     String
+  isActive    Boolean  @default(true)
+  publishedAt DateTime @default(now())
+
+  @@unique([policyKey, version])
+}
+
+model OperationalAlert {
+  id             String    @id @default(uuid()) @db.Uuid
+  dedupeKey      String
+  category       String
+  severity       String
+  title          String
+  message        String
+  metadata       Json?
+  status         String    @default("OPEN")
+  occurrences    Int       @default(1)
+  cooldownUntil  DateTime
+  acknowledgedBy String?   @db.Uuid
+  acknowledgedAt DateTime?
+  resolvedBy     String?   @db.Uuid
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([dedupeKey, status, cooldownUntil])
+  @@index([status, severity, createdAt])
+}
+
+model OperationalEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  category  String
+  severity  String
+  eventType String
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([category, createdAt])
+  @@index([eventType, createdAt])
 }
 
 model PetHealthRecord {
@@ -1159,32 +1378,55 @@ model LowStockAlert {
 // ==========================================
 
 model NotificationPreference {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @unique @db.Uuid
-  orderUpdates   Boolean  @default(true)
-  promotional    Boolean  @default(true)
-  emailEnabled   Boolean  @default(true)
-  inAppEnabled   Boolean  @default(true)
-  securityAlerts Boolean  @default(true)
-  updatedAt      DateTime @updatedAt
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @unique @db.Uuid
+  orderUpdates   Boolean   @default(true)
+  promotional    Boolean   @default(true)
+  marketingOptIn Boolean   @default(false)
+  unsubscribedAt DateTime?
+  emailEnabled   Boolean   @default(true)
+  inAppEnabled   Boolean   @default(true)
+  securityAlerts Boolean   @default(true)
+  updatedAt      DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model NotificationDelivery {
-  id             String    @id @default(uuid()) @db.Uuid
-  notificationId String    @db.Uuid
-  channel        String
-  status         String    @default("PENDING")
-  attempts       Int       @default(0)
-  idempotencyKey String?   @unique
-  error          String?
-  sentAt         DateTime?
-  createdAt      DateTime  @default(now())
+  id                String    @id @default(uuid()) @db.Uuid
+  notificationId    String    @db.Uuid
+  channel           String
+  status            String    @default("QUEUED")
+  attempts          Int       @default(0)
+  idempotencyKey    String?   @unique
+  providerMessageId String?   @unique
+  lastErrorCode     String?
+  error             String?
+  nextRetryAt       DateTime?
+  claimToken        String?
+  claimExpiresAt    DateTime?
+  deadLetteredAt    DateTime?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  createdAt         DateTime  @default(now())
 
   notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@index([notificationId, channel])
+  @@index([status])
+}
+
+model EmailWebhookEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  provider          String
+  eventId           String   @unique
+  eventType         String
+  providerMessageId String?
+  payload           Json
+  processedAt       DateTime @default(now())
+  createdAt         DateTime @default(now())
+
+  @@index([provider, eventType])
 }
 
 model Conversation {

@@ -23,6 +23,7 @@ export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 export const PaymentProvider = {
   COD: 'COD',
   STRIPE_STUB: 'STRIPE_STUB',
+  RAZORPAY: 'RAZORPAY',
 } as const;
 
 export type PaymentProvider = (typeof PaymentProvider)[keyof typeof PaymentProvider];

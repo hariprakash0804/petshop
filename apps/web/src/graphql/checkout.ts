@@ -204,3 +204,26 @@ export const GET_INVENTORY_TRANSACTIONS = /* GraphQL */ `
     }
   }
 `;
+
+export const CREATE_RAZORPAY_ORDER = /* GraphQL */ `
+  mutation CreateRazorpayOrder($orderId: ID!) {
+    createRazorpayOrder(orderId: $orderId) {
+      keyId
+      providerOrderId
+      amountPaise
+      currency
+      orderId
+      orderNumber
+    }
+  }
+`;
+
+export const VERIFY_RAZORPAY_PAYMENT = /* GraphQL */ `
+  mutation VerifyRazorpayPayment($input: VerifyRazorpayPaymentInput!) {
+    verifyRazorpayPayment(input: $input) {
+      id
+      orderNumber
+      status
+    }
+  }
+`;

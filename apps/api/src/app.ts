@@ -11,13 +11,18 @@ import { env } from './config/env';
 import { typeDefs, resolvers } from './graphql/schema';
 import { prisma } from './database/prisma';
 import { logger } from './utils/logger';
+import { metricsService } from './modules/monitoring/metrics.service';
+import { captureExceptionSafe, initSentry } from './modules/monitoring/sentry';
 import { AuthUser } from './common/rbac';
 import { extractAuthUser } from './middleware/auth.middleware';
 import { AppLoaders, createLoaders } from './common/dataloaders';
 import { createQueryComplexityRule } from './graphql/complexity';
 import { uploadRouter } from './modules/storage/upload.routes';
 import { adminReportRouter } from './modules/admin/report.routes';
+import { invoiceRouter } from './modules/invoices/invoice.routes';
 import { notificationRouter } from './modules/notifications/notification.routes';
+import { resendWebhookRouter } from './modules/notifications/resend-webhook.routes';
+import { razorpayWebhookRouter } from './modules/payments/webhook.routes';
 import type { RequestMeta } from './modules/auth/auth.service';
 
 export interface GraphQLContext {
@@ -48,6 +53,7 @@ export async function createApp(): Promise<{
 }> {
   const app = express();
   const isDeployed = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
+  initSentry();
 
   app.set('trust proxy', env.TRUST_PROXY);
 
@@ -79,6 +85,8 @@ export async function createApp(): Promise<{
   );
 
   app.use(cookieParser());
+  // Preserve raw body for Razorpay & Resend webhook signature verification before express.json()
+  app.use('/api/webhooks', express.raw({ type: 'application/json', limit: '1mb' }), razorpayWebhookRouter, resendWebhookRouter);
   app.use(express.json({ limit: '2mb' }));
 
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -92,6 +100,11 @@ export async function createApp(): Promise<{
 
     const start = Date.now();
     res.on('finish', () => {
+      const durationMs = Date.now() - start;
+      metricsService.recordHttpRequest(res.statusCode, durationMs);
+      if (res.statusCode === 429) {
+        metricsService.incrementCounter('security.rate_limit_hits');
+      }
       if (req.path === '/health') return;
       logger.info(
         {
@@ -99,7 +112,7 @@ export async function createApp(): Promise<{
           method: req.method,
           path: req.path,
           statusCode: res.statusCode,
-          durationMs: Date.now() - start,
+          durationMs,
         },
         'HTTP request completed',
       );
@@ -127,32 +140,45 @@ export async function createApp(): Promise<{
   );
   app.use('/api/uploads', uploadRouter);
   app.use('/api/admin/reports', adminReportRouter);
+  app.use('/api/invoices', invoiceRouter);
   app.use('/api/notifications', notificationRouter);
 
   app.get('/health', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'ok',
       service: 'petshop-api',
+      version: env.APP_VERSION,
       environment: env.NODE_ENV,
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get('/ready', async (_req: Request, res: Response) => {
+    const start = performance.now();
     try {
       await prisma.$queryRaw`SELECT 1`;
+      const durationMs = Number((performance.now() - start).toFixed(2));
+      metricsService.recordDbLatency(durationMs);
       res.status(200).json({
         status: 'ready',
         service: 'petshop-api',
+        version: env.APP_VERSION,
+        environment: env.NODE_ENV,
         database: 'connected',
+        durationMs,
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
-      logger.error({ err }, 'Readiness check failed');
+      const durationMs = Number((performance.now() - start).toFixed(2));
+      logger.error({ err, durationMs }, 'Readiness check failed');
+      captureExceptionSafe(err, { tags: { component: 'readiness' } });
       res.status(503).json({
         status: 'not_ready',
         service: 'petshop-api',
+        version: env.APP_VERSION,
+        environment: env.NODE_ENV,
         database: 'disconnected',
+        durationMs,
         timestamp: new Date().toISOString(),
       });
     }
@@ -196,10 +222,13 @@ export async function createApp(): Promise<{
     }) as unknown as RequestHandler,
   );
 
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    logger.error({ err }, 'Unhandled Express error');
+  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+    const reqId = (req as Request & { requestId?: string }).requestId;
+    logger.error({ err, requestId: reqId }, 'Unhandled Express error');
+    captureExceptionSafe(err, { requestId: reqId, tags: { layer: 'express' } });
     res.status(500).json({
       error: 'Internal Server Error',
+      ...(reqId ? { requestId: reqId } : {}),
     });
   });
 

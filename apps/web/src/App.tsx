@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ShopLayout } from './components/layout/ShopLayout';
 import { AdminLayout } from './components/layout/AdminLayout';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AuthUserState, useAuthStore } from './stores/authStore';
 import { graphqlRequest } from './services/graphqlClient';
 
@@ -35,6 +36,19 @@ const AdminReviewsPage = lazy(() =>
 );
 const AdminSettingsPage = lazy(() =>
   import('./pages/admin/AdminOperationsPage').then((m) => ({ default: m.AdminSettingsPage })),
+);
+const AdminTaxPage = lazy(() =>
+  import('./pages/admin/AdminTaxAndShippingPage').then((m) => ({ default: m.AdminTaxPage })),
+);
+const AdminShippingZonesPage = lazy(() =>
+  import('./pages/admin/AdminTaxAndShippingPage').then((m) => ({
+    default: m.AdminShippingZonesPage,
+  })),
+);
+const AdminOperationsMonitorPage = lazy(() =>
+  import('./pages/admin/AdminOperationsMonitorPage').then((m) => ({
+    default: m.AdminOperationsMonitorPage,
+  })),
 );
 const AdminPromotionsPage = lazy(() =>
   import('./pages/admin/AdminPromotionsAndSupportPage').then((m) => ({
@@ -146,7 +160,8 @@ export function App() {
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
           <Routes>
@@ -240,12 +255,16 @@ export function App() {
               <Route path="reviews" element={<AdminReviewsPage />} />
               <Route path="promotions" element={<AdminPromotionsPage />} />
               <Route path="support" element={<AdminSupportPage />} />
+              <Route path="tax" element={<AdminTaxPage />} />
+              <Route path="shipping-zones" element={<AdminShippingZonesPage />} />
+              <Route path="operations" element={<AdminOperationsMonitorPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />
             </Route>
           </Routes>
         </Suspense>
       </BrowserRouter>
     </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 export default App;

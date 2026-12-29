@@ -30,7 +30,10 @@ const rawEnvSchema = z
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(300),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    APP_VERSION: z.string().default('2.0.0'),
     SENTRY_DSN: z.string().optional(),
+    SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
+    EMAIL_RECOVERY_INTERVAL_MS: z.coerce.number().int().min(5000).default(60000),
     STORAGE_PROVIDER: z.enum(['local', 'r2']).default('local'),
     R2_ACCOUNT_ID: z.string().optional(),
     R2_ACCESS_KEY_ID: z.string().optional(),
@@ -38,8 +41,64 @@ const rawEnvSchema = z
     R2_PUBLIC_BUCKET: z.string().optional(),
     R2_PRIVATE_BUCKET: z.string().optional(),
     R2_PUBLIC_BASE_URL: z.string().optional(),
+    PAYMENT_PROVIDER: z.enum(['cod', 'razorpay', 'mock']).default('cod'),
+    RAZORPAY_ENVIRONMENT: z.enum(['sandbox', 'live']).default('sandbox'),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+    EMAIL_PROVIDER: z.enum(['devlog', 'resend']).default('devlog'),
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_FROM_ADDRESS: z.string().email().default('noreply@petshop.in'),
+    EMAIL_FROM_NAME: z.string().min(1).default('PetShop 2.0'),
+    RESEND_WEBHOOK_SECRET: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.EMAIL_PROVIDER === 'resend') {
+      for (const field of ['RESEND_API_KEY', 'RESEND_WEBHOOK_SECRET'] as const) {
+        if (!data[field] || data[field]!.trim().length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field],
+            message: `${field} is required when EMAIL_PROVIDER is resend.`,
+          });
+        }
+      }
+    }
+    if (data.PAYMENT_PROVIDER === 'razorpay') {
+      for (const field of [
+        'RAZORPAY_KEY_ID',
+        'RAZORPAY_KEY_SECRET',
+        'RAZORPAY_WEBHOOK_SECRET',
+      ] as const) {
+        if (!data[field] || data[field]!.trim().length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field],
+            message: `${field} is required when PAYMENT_PROVIDER is razorpay.`,
+          });
+        }
+      }
+      if (
+        data.RAZORPAY_ENVIRONMENT === 'live' &&
+        data.RAZORPAY_KEY_ID?.startsWith('rzp_test_')
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['RAZORPAY_KEY_ID'],
+          message: 'Sandbox key cannot be used when RAZORPAY_ENVIRONMENT is live.',
+        });
+      }
+      if (
+        data.RAZORPAY_ENVIRONMENT === 'sandbox' &&
+        data.RAZORPAY_KEY_ID?.startsWith('rzp_live_')
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['RAZORPAY_KEY_ID'],
+          message: 'Live key cannot be used when RAZORPAY_ENVIRONMENT is sandbox.',
+        });
+      }
+    }
     if (data.STORAGE_PROVIDER === 'r2') {
       for (const field of [
         'R2_ACCOUNT_ID',
