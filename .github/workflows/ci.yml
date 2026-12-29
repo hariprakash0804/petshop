@@ -32,9 +32,15 @@ jobs:
         run: npm ci
 
       - name: Generate Prisma Client
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/petshop_ci?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/petshop_ci?schema=public
         run: npx prisma generate --schema=apps/api/prisma/schema.prisma
 
       - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/petshop_ci?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/petshop_ci?schema=public
         run: npx prisma validate --schema=apps/api/prisma/schema.prisma
 
       - name: Build all workspaces (shared -> api -> web)
